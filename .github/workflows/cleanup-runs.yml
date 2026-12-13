@@ -1,0 +1,36 @@
+name: Cleanup Old Workflow Runs
+
+on:
+  schedule:
+    - cron: "17 3 * * *" # Daily at 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Keep latest 5 completed runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          gh api --paginate --slurp \
+            "repos/$GH_REPO/actions/runs?per_page=100" |
+            jq -r '
+              [.[].workflow_runs[]
+                | select(.status == "completed")]
+              | sort_by(.created_at)
+              | reverse
+              | .[5:]
+              | .[].id
+            ' |
+            while read -r RUN_ID; do
+              echo "Deleting old workflow run: $RUN_ID"
+              gh api -X DELETE \
+                "repos/$GH_REPO/actions/runs/$RUN_ID"
+            done
